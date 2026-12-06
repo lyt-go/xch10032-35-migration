@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from app.seed import SEED_ROWS
 from app.store import store
 from app.services import SERVICES
 
@@ -263,8 +264,12 @@ def groundwater_chain() -> dict[str, Any]:
 # ===== 6. 管理链路: instrument_calib, emergency_drill, hydrology_archive, public_service =====
 @router.get("/management")
 def management_chain() -> dict[str, Any]:
-    """管理链路聚合：仪器校准、应急演练、资料整编和公众服务的综合概览。"""
+    """管理链路聚合：设备台账、校准履历、应急演练、资料整编和公众服务的综合概览。
+
+    仪器总数按设备编号去重，同一台 INST-001 无论有多少份校准履历只计一台。
+    """
     calibs = _rows("instrument_calib")
+    ledger = _rows("instrument_ledger")
     drills = _rows("emergency_drill")
     archives = _rows("hydrology_archive")
     services = _rows("public_service")
@@ -273,6 +278,29 @@ def management_chain() -> dict[str, Any]:
         "chain": "管理链路",
         "path": "仪器校准 + 应急演练 + 资料整编 + 公众服务",
         "modules": [
+            {
+                "module": "instrument_ledger",
+                "name": "设备台账",
+                "entity": "设备台账",
+                "total": len(ledger),
+                "by_status": {
+                    "合格": sum(1 for d in ledger if d.get("当前资格") == "合格"),
+                    "复检中": sum(1 for d in ledger if d.get("当前资格") == "复检中"),
+                    "检定中": sum(1 for d in ledger if d.get("当前资格") == "检定中"),
+                    "待校准": sum(1 for d in ledger if d.get("当前资格") == "待校准"),
+                    "不合格": sum(1 for d in ledger if d.get("当前资格") == "不合格"),
+                    "已停用": sum(1 for d in ledger if d.get("当前资格") == "已停用"),
+                },
+                "abnormal": sum(1 for d in ledger if d.get("abnormal")),
+                "items": [
+                    {
+                        "id": d["id"], "设备编号": d.get("设备编号"),
+                        "设备名称": d.get("设备名称"), "当前资格": d.get("当前资格"),
+                        "现行校准记录号": d.get("现行校准记录号"), "status": d.get("status"),
+                    }
+                    for d in ledger
+                ],
+            },
             {
                 "module": "instrument_calib",
                 "name": "仪器校准",
@@ -286,7 +314,15 @@ def management_chain() -> dict[str, Any]:
                     "已停用": sum(1 for c in calibs if c.get("status") == "已停用"),
                 },
                 "abnormal": sum(1 for c in calibs if c.get("abnormal")),
-                "items": [{"id": c["id"], "仪器名称": c.get("仪器名称"), "仪器编号": c.get("仪器编号"), "status": c["status"]} for c in calibs],
+                "items": [
+                    {
+                        "id": c["id"], "仪器名称": c.get("仪器名称"),
+                        "仪器编号": c.get("仪器编号"),
+                        "校准记录号": c.get("校准记录号"), "校准日期": c.get("校准日期"),
+                        "status": c["status"],
+                    }
+                    for c in calibs
+                ],
             },
             {
                 "module": "emergency_drill",
@@ -335,8 +371,9 @@ def management_chain() -> dict[str, Any]:
             },
         ],
         "summary": {
-            "仪器总数": len(calibs),
-            "合格仪器": sum(1 for c in calibs if c.get("status") == "合格"),
+            "仪器总数": len({d.get("设备编号") for d in ledger}),
+            "合格仪器": sum(1 for d in ledger if d.get("当前资格") == "合格"),
+            "校准记录数": len(calibs),
             "演练总数": len(drills),
             "已完成演练": sum(1 for d in drills if d.get("status") == "已完成"),
             "整编总数": len(archives),
@@ -360,6 +397,7 @@ def cross_overview() -> dict[str, Any]:
     warnings = _rows("flood_warning")
     telegrams = _rows("report_telegram")
     calibs = _rows("instrument_calib")
+    ledger = _rows("instrument_ledger")
     groundwaters = _rows("groundwater_level")
     resources = _rows("water_resource")
     reservoirs = _rows("reservoir_oper")
@@ -437,7 +475,8 @@ def cross_overview() -> dict[str, Any]:
                 "path": "仪器校准 + 应急演练 + 资料整编 + 公众服务",
                 "endpoint": "/api/cross/management",
                 "key_metrics": {
-                    "仪器校准": len(calibs),
+                    "仪器总数": len({d.get("设备编号") for d in ledger}),
+                    "校准履历": len(calibs),
                     "应急演练": len(drills),
                     "资料整编": len(archives),
                     "公众服务": len(services),
@@ -447,8 +486,8 @@ def cross_overview() -> dict[str, Any]:
         "total_records": sum([
             len(stations), len(water_levels), len(flow_rates), len(rainfalls),
             len(water_qualities), len(sediments), len(warnings), len(telegrams),
-            len(calibs), len(groundwaters), len(resources), len(reservoirs),
+            len(calibs), len(ledger), len(groundwaters), len(resources), len(reservoirs),
             len(surveys), len(drills), len(archives), len(events), len(budgets), len(services),
         ]),
-        "total_modules": 18,
+        "total_modules": len({*SEED_ROWS, "instrument_ledger"}),
     }

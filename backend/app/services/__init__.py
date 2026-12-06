@@ -11,6 +11,7 @@ from app.services.sediment_test import SedimentTestService
 from app.services.flood_warning import FloodWarningService
 from app.services.report_telegram import ReportTelegramService
 from app.services.instrument_calib import InstrumentCalibService
+from app.services.instrument_ledger import InstrumentLedgerService
 from app.services.groundwater_level import GroundwaterLevelService
 from app.services.water_resource import WaterResourceService
 from app.services.reservoir_oper import ReservoirOperService
@@ -31,6 +32,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "flood_warning": FloodWarningService(),
     "report_telegram": ReportTelegramService(),
     "instrument_calib": InstrumentCalibService(),
+    "instrument_ledger": InstrumentLedgerService(),
     "groundwater_level": GroundwaterLevelService(),
     "water_resource": WaterResourceService(),
     "reservoir_oper": ReservoirOperService(),

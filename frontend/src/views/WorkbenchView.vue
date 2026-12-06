@@ -86,6 +86,32 @@
       </form>
     </div>
 
+    <div v-if="actionPrompt" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitAction">
+        <h3>核查并提交 · {{ actionPrompt.action }}</h3>
+        <p class="page-desc">
+          {{ actionPrompt.row[meta.fields[0]] }} / {{ actionPrompt.row[meta.fields[1]] }}
+        </p>
+        <p class="page-desc">提交后由后端按设备台账的现行资格办理，资格回执会写入演练记录。</p>
+        <label v-for="input in actionPrompt.inputs" :key="input.field" class="create-field">
+          <span>{{ input.label }}</span>
+          <input
+            v-model="actionValues[input.field]"
+            :data-testid="`action-input-${input.field}`"
+            :placeholder="input.placeholder || ''"
+            :required="input.required"
+          />
+        </label>
+        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="actionPrompt = null">取消</button>
+          <button class="btn primary" data-testid="submit-action" type="submit" :disabled="acting">
+            {{ acting ? '办理中…' : '确认提交' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -103,7 +129,7 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { ActionInput, EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -113,16 +139,27 @@ const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
+const acting = ref(false)
+const actionValues = ref<Record<string, string>>({})
+const actionPrompt = ref<{ action: string; row: EntryRow; inputs: ActionInput[] } | null>(null)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
-const stats = computed(() => [
-  { label: meta.metrics[0], value: total.value },
-  { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
-  {
-    label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
-  },
-])
+const stats = computed(() => {
+  const group = meta.metricGroup ?? [meta.statuses[meta.statuses.length - 1]]
+  return [
+    { label: meta.metrics[0], value: total.value },
+    {
+      label: meta.metrics[1],
+      value: rows.value.filter(
+        (row) => row.status === (meta.metricStatus ?? meta.statuses[1]),
+      ).length,
+    },
+    {
+      label: meta.metrics[2],
+      value: rows.value.filter((row) => group.includes(String(row.status))).length,
+    },
+  ]
+})
 const statusSummary = computed(() =>
   meta.statuses.map((status) => ({
     status,
@@ -166,13 +203,47 @@ async function submitCreate() {
 }
 
 async function runAction(action: string, row: EntryRow) {
+  const inputs = meta.actionInputs?.[action]
+  if (inputs?.length) {
+    actionValues.value = Object.fromEntries(inputs.map((input) => [input.field, '']))
+    actionPrompt.value = { action, row, inputs }
+    errorMessage.value = ''
+    return
+  }
+  try {
+    await executeAction(action, Number(row.id), {})
+  } catch {
+    // 错误信息已写入 errorMessage，由页脚与弹窗展示。
+  }
+}
+
+async function submitAction() {
+  if (!actionPrompt.value) return
+  acting.value = true
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    await executeAction(
+      actionPrompt.value.action,
+      Number(actionPrompt.value.row.id),
+      actionValues.value,
+    )
+    if (actionPrompt.value) actionPrompt.value = null
+  } catch {
+    // 保持弹窗打开，让备料员看到后端返回的资格核验结论。
+  } finally {
+    acting.value = false
+  }
+}
+
+async function executeAction(action: string, id: number, values: Record<string, string>) {
+  errorMessage.value = ''
+  try {
+    const result = await applyAction(meta.key, id, action, values)
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    throw error
   }
 }
 

@@ -370,7 +370,9 @@ const managementModules = computed(() => {
 const managementMetrics = computed(() => {
   const s = managementData.value?.summary || {}
   return [
+    { label: '仪器总数', value: s['仪器总数'] ?? 0 },
     { label: '合格仪器', value: s['合格仪器'] ?? 0 },
+    { label: '校准履历', value: s['校准记录数'] ?? 0 },
     { label: '已完成演练', value: s['已完成演练'] ?? 0 },
     { label: '已刊印档案', value: s['已刊印档案'] ?? 0 },
     { label: '已办结服务', value: s['已办结服务'] ?? 0 },
